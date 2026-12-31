@@ -8,7 +8,6 @@ on:
   pull_request:
     branches: [ main ]
   schedule:
-    # Проверка обновлений sing-box и Xray-core каждый день в 04:00 UTC
     - cron: '0 4 * * *'
   workflow_dispatch:
 
@@ -37,7 +36,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          mkdir -p cores/versions _tmp/sb _tmp/xray
+          mkdir -p cores/versions _tmp/sb _tmp/xray _tmp/api
 
           VERS_FILE="cores/versions/versions.json"
           if [ ! -f "$VERS_FILE" ]; then
@@ -51,20 +50,31 @@ jobs:
             AUTH_HEADER=(-H "Authorization: Bearer ${GH_TOKEN}")
           fi
 
-          SB_JSON=$(curl -fsSL "${AUTH_HEADER[@]}" https://api.github.com/repos/SagerNet/sing-box/releases/latest)
-          NEW_SB=$(echo "$SB_JSON" | jq -r '.tag_name')
+          curl -fsSL "${AUTH_HEADER[@]}" https://api.github.com/repos/SagerNet/sing-box/releases/latest -o _tmp/api/sb.json
+          NEW_SB=$(jq -r '.tag_name // empty' _tmp/api/sb.json)
 
-          XRAY_JSON=$(curl -fsSL "${AUTH_HEADER[@]}" https://api.github.com/repos/XTLS/Xray-core/releases/latest)
-          NEW_XRAY=$(echo "$XRAY_JSON" | jq -r '.tag_name')
+          curl -fsSL "${AUTH_HEADER[@]}" https://api.github.com/repos/XTLS/Xray-core/releases/latest -o _tmp/api/xray.json
+          NEW_XRAY=$(jq -r '.tag_name // empty' _tmp/api/xray.json)
+
+          if [ -z "$NEW_SB" ] || [ -z "$NEW_XRAY" ]; then
+            echo "Failed to read release tags from GitHub API"
+            exit 1
+          fi
 
           CHANGED=0
 
           if [ "$NEW_SB" != "$OLD_SB" ] || [ ! -f "cores/linux-amd64/sing-box" ] || [ ! -f "cores/windows-amd64/sing-box.exe" ]; then
-            echo "Updating sing-box: $OLD_SB ->$NEW_SB"
+            echo "Updating sing-box: $OLD_SB -> $NEW_SB"
             SB_VER="${NEW_SB#v}"
 
-            SB_LNX_URL=$(echo "$SB_JSON" \vert{} jq -r ".assets[] \vert{} select(.name == \"sing-box-${SB_VER}-linux-amd64.tar.gz\") | .browser_download_url")
-            SB_WIN_URL=$(echo "$SB_JSON" \vert{} jq -r ".assets[] \vert{} select(.name == \"sing-box-${SB_VER}-windows-amd64.zip\") | .browser_download_url")
+            SB_LNX_URL=$(jq -r --arg name "sing-box-${SB_VER}-linux-amd64.tar.gz" '.assets[] | select(.name == $name) | .browser_download_url' _tmp/api/sb.json | head -n 1)
+            SB_WIN_URL=$(jq -r --arg name "sing-box-${SB_VER}-windows-amd64.zip" '.assets[] | select(.name == $name) | .browser_download_url' _tmp/api/sb.json | head -n 1)
+
+            if [ -z "$SB_LNX_URL" ] || [ -z "$SB_WIN_URL" ]; then
+              echo "sing-box assets not found for ${NEW_SB}"
+              jq -r '.assets[].name' _tmp/api/sb.json
+              exit 1
+            fi
 
             curl -fsSL "$SB_LNX_URL" -o _tmp/sb/linux.tar.gz
             tar -xzf _tmp/sb/linux.tar.gz -C _tmp/sb/
@@ -81,10 +91,16 @@ jobs:
           fi
 
           if [ "$NEW_XRAY" != "$OLD_XRAY" ] || [ ! -f "cores/linux-amd64/xray" ] || [ ! -f "cores/windows-amd64/xray.exe" ]; then
-            echo "Updating Xray-core: $OLD_XRAY ->$NEW_XRAY"
+            echo "Updating Xray-core: $OLD_XRAY -> $NEW_XRAY"
 
-            XRAY_LNX_URL=$(echo "$XRAY_JSON" | jq -r '.assets[] | select(.name == "Xray-linux-64.zip") | .browser_download_url')
-            XRAY_WIN_URL=$(echo "$XRAY_JSON" | jq -r '.assets[] | select(.name == "Xray-windows-64.zip") | .browser_download_url')
+            XRAY_LNX_URL=$(jq -r '.assets[] | select(.name == "Xray-linux-64.zip") | .browser_download_url' _tmp/api/xray.json | head -n 1)
+            XRAY_WIN_URL=$(jq -r '.assets[] | select(.name == "Xray-windows-64.zip") | .browser_download_url' _tmp/api/xray.json | head -n 1)
+
+            if [ -z "$XRAY_LNX_URL" ] || [ -z "$XRAY_WIN_URL" ]; then
+              echo "Xray assets not found for ${NEW_XRAY}"
+              jq -r '.assets[].name' _tmp/api/xray.json
+              exit 1
+            fi
 
             curl -fsSL "$XRAY_LNX_URL" -o _tmp/xray/linux.zip
             unzip -qo _tmp/xray/linux.zip -d _tmp/xray/linux/
