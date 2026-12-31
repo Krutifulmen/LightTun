@@ -1,6 +1,7 @@
 #pragma once
 #include <string>
 #include <fstream>
+#include <algorithm>
 #include <ctime>
 #include <nlohmann/json.hpp>
 
@@ -45,7 +46,7 @@ struct AppSettings {
     bool needsUpdate() const {
         if (!auto_update || sub_url.empty()) return false;
         long long now = static_cast<long long>(std::time(nullptr));
-        long long intervalSec = static_cast<long long>(std::max(1, update_interval_hours)) * 3600LL;
+        long long intervalSec = static_cast<long long>((std::max)(1, update_interval_hours)) * 3600LL;
         return (now - last_updated) >= intervalSec;
     }
 };
