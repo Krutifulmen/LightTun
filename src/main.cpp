@@ -89,7 +89,8 @@ static void openUrl(const std::string& url) {
     ShellExecuteA(nullptr, "open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
 #else
     std::string cmd = "xdg-open \"" + url + "\" >/dev/null 2>&1 &";
-    std::system(cmd.c_str());
+    int rc = std::system(cmd.c_str());
+    (void)rc;
 #endif
 }
 
@@ -429,9 +430,7 @@ int main(int argc, char* argv[]) {
                             if (ImGui::Selectable(s.name.c_str(), sel)) {
                                 state.settings.active_sub = i;
                                 std::strncpy(state.urlBuf, s.url.c_str(), sizeof(state.urlBuf) - 1);
-                                state.urlBuf[sizeof(state.urlBuf) - 1] = '\0';
                                 std::strncpy(state.nameBuf, s.name.c_str(), sizeof(state.nameBuf) - 1);
-                                state.nameBuf[sizeof(state.nameBuf) - 1] = '\0';
                                 rebuildNodesFromCache(state);
                                 state.settings.save();
                             }
@@ -448,9 +447,7 @@ int main(int argc, char* argv[]) {
                             state.settings.active_sub = std::clamp(idx, 0, static_cast<int>(state.settings.subscriptions.size()) - 1);
                             const auto& s = state.settings.subscriptions[state.settings.active_sub];
                             std::strncpy(state.urlBuf, s.url.c_str(), sizeof(state.urlBuf) - 1);
-                            state.urlBuf[sizeof(state.urlBuf) - 1] = '\0';
                             std::strncpy(state.nameBuf, s.name.c_str(), sizeof(state.nameBuf) - 1);
-                            state.nameBuf[sizeof(state.nameBuf) - 1] = '\0';
                             rebuildNodesFromCache(state);
                         } else {
                             state.settings.active_sub = 0;
@@ -512,4 +509,12 @@ int main(int argc, char* argv[]) {
                                     cur->selected_node = i;
                                     state.settings.save();
                                 }
-                         
+                            }
+                            if (sel) ImGui::SetItemDefaultFocus();
+                        }
+                        ImGui::EndCombo();
+                    }
+
+                    ImGui::Spacing();
+                    ImGui::Text("%s", loc.mode);
+                    int mode = state.s
