@@ -3,9 +3,40 @@
 #include <fstream>
 #include <nlohmann/json.hpp>
 #include "subscription.hpp"
+#include "settings.hpp"
 
 class ConfigGenerator {
 public:
+    static std::string formatNodeLabel(const NodeConfig& node, bool showDetails) {
+        if (!showDetails) return node.tag;
+
+        std::string proto = "UNKNOWN";
+        switch (node.protocol) {
+            case ProtocolType::VLESS: proto = "VLESS"; break;
+            case ProtocolType::Trojan: proto = "Trojan"; break;
+            case ProtocolType::Shadowsocks: proto = "SS"; break;
+            case ProtocolType::VMess: proto = "VMess"; break;
+            default: break;
+        }
+
+        std::string sec;
+        if (node.security == "reality") sec = "Reality";
+        else if (node.security == "tls") sec = "TLS";
+
+        std::string net;
+        if (node.network == "xhttp") net = "XHTTP";
+        else if (node.network == "httpupgrade") net = "HTTPUpgrade";
+        else if (node.network == "ws") net = "WS";
+        else if (node.network == "grpc") net = "gRPC";
+        else if (!node.network.empty()) net = node.network;
+
+        std::string meta = proto;
+        if (!sec.empty()) meta += ", " + sec;
+        if (!net.empty() && net != "tcp") meta += ", " + net;
+
+        return node.tag + " [" + meta + "]";
+    }
+
     static bool writeSingBoxConfig(
         const std::string& outPath,
         const NodeConfig& node,
@@ -15,11 +46,7 @@ public:
         using json = nlohmann::json;
         json cfg;
 
-        cfg["log"] = {
-            {"level", "info"},
-            {"timestamp", true}
-        };
-
+        cfg["log"] = {{"level", "info"}, {"timestamp", true}};
         cfg["dns"] = {
             {"servers", json::array({
                 {{"tag", "dns-remote"}, {"address", "https://1.1.1.1/dns-query"}, {"detour", "proxy"}},
@@ -94,25 +121,90 @@ public:
         }
 
         if (node.network == "ws" || node.network == "httpupgrade") {
-            json tr = {
-                {"type", node.network},
-                {"path", node.path.empty() ? "/" : node.path}
-            };
-            if (!node.host.empty()) {
-                tr["headers"] = {{"Host", node.host}};
-            }
+            json tr = {{"type", node.network}, {"path", node.path.empty() ? "/" : node.path}};
+            if (!node.host.empty()) tr["headers"] = {{"Host", node.host}};
             outbound["transport"] = tr;
         }
 
-        cfg["outbounds"] = json::array({
-            outbound,
-            {{"type", "direct"}, {"tag", "direct"}}
+        cfg["outbounds"] = json::array({outbound, {{"type", "direct"}, {"tag", "direct"}}});
+        cfg["route"] = {{"auto_detect_interface", true}, {"final", "proxy"}};
+
+        std::ofstream f(outPath);
+        if (!f.is_open()) return false;
+        f << cfg.dump(2);
+        return true;
+    }
+
+    static bool writeXrayConfig(
+        const std::string& outPath,
+        const NodeConfig& node,
+        int proxyPort = 10808
+    ) {
+        using json = nlohmann::json;
+        json cfg;
+
+        cfg["log"] = {{"loglevel", "warning"}};
+        cfg["inbounds"] = json::array({
+            {
+                {"tag", "mixed-in"},
+                {"port", proxyPort},
+                {"listen", "127.0.0.1"},
+                {"protocol", "socks"},
+                {"settings", {{"udp", true}}}
+            }
         });
 
-        cfg["route"] = {
-            {"auto_detect_interface", true},
-            {"final", "proxy"}
-        };
+        json outbound;
+        outbound["tag"] = "proxy";
+
+        if (node.protocol == ProtocolType::VLESS) {
+            outbound["protocol"] = "vless";
+            outbound["settings"] = {
+                {"vnext", json::array({
+                    {
+                        {"address", node.server},
+                        {"port", node.port},
+                        {"users", json::array({{{"id", node.uuid_or_pass}, {"encryption", "none"}}})}
+                    }
+                })}
+            };
+        } else if (node.protocol == ProtocolType::Trojan) {
+            outbound["protocol"] = "trojan";
+            outbound["settings"] = {
+                {"servers", json::array({{{"address", node.server}, {"port", node.port}, {"password", node.uuid_or_pass}}})}
+            };
+        } else if (node.protocol == ProtocolType::Shadowsocks) {
+            outbound["protocol"] = "shadowsocks";
+            outbound["settings"] = {
+                {"servers", json::array({{{"address", node.server}, {"port", node.port}, {"method", node.method}, {"password", node.uuid_or_pass}}})}
+            };
+        } else {
+            return false;
+        }
+
+        json stream = {{"network", node.network.empty() ? "tcp" : node.network}};
+        if (node.security == "reality") {
+            stream["security"] = "reality";
+            stream["realitySettings"] = {
+                {"serverName", node.sni.empty() ? node.server : node.sni},
+                {"fingerprint", node.fp.empty() ? "chrome" : node.fp},
+                {"publicKey", node.pbk},
+                {"shortId", node.sid},
+                {"spiderX", "/"}
+            };
+        } else if (node.security == "tls") {
+            stream["security"] = "tls";
+            stream["tlsSettings"] = {{"serverName", node.sni.empty() ? node.server : node.sni}};
+        }
+
+        if (node.network == "xhttp") {
+            stream["xhttpSettings"] = {{"path", node.path.empty() ? "/" : node.path}, {"host", node.host}};
+        } else if (node.network == "ws") {
+            stream["wsSettings"] = {{"path", node.path.empty() ? "/" : node.path}, {"headers", {{"Host", node.host}}}};
+        }
+
+        outbound["streamSettings"] = stream;
+        cfg["outbounds"] = json::array({outbound, {{"protocol", "freedom"}, {"tag", "direct"}}});
 
         std::ofstream f(outPath);
         if (!f.is_open()) return false;

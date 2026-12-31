@@ -1,7 +1,7 @@
-
 #pragma once
 #include <string>
 #include <filesystem>
+#include "settings.hpp"
 
 #ifdef _WIN32
 #include <windows.h>
@@ -20,25 +20,47 @@ class CoreRunner {
 #endif
 
 public:
-    static std::string findSingBox() {
+    static std::string findCore(CoreEngine engine) {
         namespace fs = std::filesystem;
 #ifdef _WIN32
-        const char* candidates[] = {"sing-box.exe", "cores/windows-amd64/sing-box.exe"};
-#else
-        const char* candidates[] = {"./sing-box", "sing-box", "cores/linux-amd64/sing-box"};
-#endif
-        for (const char* p : candidates) {
-            if (fs::exists(p)) return p;
+        if (engine == CoreEngine::Xray) {
+            const char* candidates[] = {"xray.exe", "cores/windows-amd64/xray.exe"};
+            for (const char* p : candidates) if (fs::exists(p)) return p;
+        } else {
+            const char* candidates[] = {"sing-box.exe", "cores/windows-amd64/sing-box.exe"};
+            for (const char* p : candidates) if (fs::exists(p)) return p;
         }
+#else
+        if (engine == CoreEngine::Xray) {
+            const char* candidates[] = {"./xray", "xray", "cores/linux-amd64/xray"};
+            for (const char* p : candidates) if (fs::exists(p)) return p;
+        } else {
+            const char* candidates[] = {"./sing-box", "sing-box", "cores/linux-amd64/sing-box"};
+            for (const char* p : candidates) if (fs::exists(p)) return p;
+        }
+#endif
         return {};
     }
 
-    bool start(const std::string& corePath, const std::string& configPath) {
+    static bool hasWintun() {
+#ifdef _WIN32
+        namespace fs = std::filesystem;
+        return fs::exists("wintun.dll") || fs::exists("cores/windows-amd64/wintun.dll");
+#else
+        return true;
+#endif
+    }
+
+    bool start(CoreEngine engine, const std::string& corePath, const std::string& configPath) {
         stop();
         if (corePath.empty()) return false;
 
+        std::string subcmd = (engine == CoreEngine::Xray) ? "-config" : "run -c";
+
 #ifdef _WIN32
-        std::string cmd = "\"" + corePath + "\" run -c \"" + configPath + "\"";
+        std::string cmd = (engine == CoreEngine::Xray)
+            ? ("\"" + corePath + "\" -config \"" + configPath + "\"")
+            : ("\"" + corePath + "\" run -c \"" + configPath + "\"");
         std::wstring wCmd(cmd.begin(), cmd.end());
         STARTUPINFOW si{};
         si.cb = sizeof(si);
@@ -52,7 +74,11 @@ public:
         pid_ = fork();
         if (pid_ < 0) return false;
         if (pid_ == 0) {
-            execl(corePath.c_str(), corePath.c_str(), "run", "-c", configPath.c_str(), nullptr);
+            if (engine == CoreEngine::Xray) {
+                execl(corePath.c_str(), corePath.c_str(), "-config", configPath.c_str(), nullptr);
+            } else {
+                execl(corePath.c_str(), corePath.c_str(), "run", "-c", configPath.c_str(), nullptr);
+            }
             _exit(127);
         }
         return true;

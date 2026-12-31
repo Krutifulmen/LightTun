@@ -1,20 +1,31 @@
 # LightTun
 
-Лёгкий кроссплатформенный клиент (C++20 + Dear ImGui + GLFW + libcurl) для Windows и Linux поверх ядер **sing-box** и **Xray-core**.
+Lightweight cross-platform VPN/proxy client (C++20, Dear ImGui, GLFW, libcurl) for Windows and Linux built on top of **sing-box** and **Xray-core**.
 
-## Возможности
-- Подписки с поддержкой Base64 и ссылок (`vless://`, `vmess://`, `trojan://`, `ss://`).
-- Выбор сервера из списка (мульти-серверы в подписке).
-- Чтение заголовков подписки: `Profile-Title`, `Announce` (сообщение), `Subscription-Userinfo` (трафик), `Profile-Update-Interval`.
-- Сохранение настроек и автообновление подписки в фоне (`lighttun_settings.json`).
-- Два режима работы:
-  - **System Proxy** (реестр Windows / `gsettings` на Linux).
-  - **TUN** (с запросом прав через `runas` на Windows и `pkexec` на Linux).
-- Автообновление ядер `sing-box`, `Xray-core` и `wintun.dll` в `cores/` через GitHub Actions с пересборкой релизных артефактов.
+Current version: **1.0.0**
 
-## Требования для запуска TUN
-- **Windows:** `sing-box.exe` (или `xray.exe`) и `wintun.dll` рядом с `LightTun.exe`, права администратора (UAC).
-- **Linux:** `sing-box` рядом с `LightTun`; для запуска без постоянного ввода пароля можно выдать capability:
+## Features
+- Subscription support (Base64 and direct links: `vless://`, `vmess://`, `trojan://`, `ss://`).
+- Multi-server subscriptions with optional protocol/transport details in the selector (`VLESS`, `Reality`, `XHTTP`, `WS`, `TLS`, etc.).
+- Subscription headers parsing: `Profile-Title`, `Announce`, `Subscription-Userinfo`, `Profile-Update-Interval`.
+- Saved subscriptions list with caching (`lighttun_settings.json`) and background auto-updates.
+- Core switcher: **sing-box** and **Xray-core**.
+- Connection modes: **System Proxy** and **TUN** (with UAC `runas` on Windows and `pkexec` on Linux).
+- Settings menu and UI language switcher (`English` / `Russian`).
+- GitHub Releases update checker for `github.com/Krutifulmen/LightTun`.
+- Automated core syncing (`cores/`) and multi-platform builds via GitHub Actions.
+
+## TUN Requirements
+- **Windows:** `sing-box.exe` (or `xray.exe`) and `wintun.dll` must be placed next to `LightTun.exe`, and TUN requires Administrator privileges (UAC).
+- **Linux:** `sing-box` or `xray` next to `LightTun`. To run TUN without repeated password prompts:
   ```bash
   sudo setcap cap_net_admin+ep ./sing-box
-	
+
+
+## Build
+- cmake -B build -DCMAKE_BUILD_TYPE=Release
+- cmake --build build --config Release
+
+## License
+​Released under the MIT license. 
+Third-party cores (sing-box, Xray-core, wintun.dll) are subject to their own licenses.
