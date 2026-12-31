@@ -7,6 +7,8 @@
 #include <ctime>
 #include <cstring>
 #include <cstdio>
+#include <cstdlib>
+#include <algorithm>
 #include <filesystem>
 
 #include <GLFW/glfw3.h>
@@ -186,8 +188,9 @@ static void fetchSubscriptionAsync(AppState& state, const std::string& url, cons
                     idx = state.settings.upsertSubscription(url, title);
                 } else {
                     state.settings.subscriptions[idx].url = url;
-                    if (!customName.empty()) state.settings.subscriptions[idx].name = customName;
-                    else if (!fetched.title.empty() && state.settings.subscriptions[idx].name.empty()) {
+                    if (!customName.empty()) {
+                        state.settings.subscriptions[idx].name = customName;
+                    } else if (!fetched.title.empty() && state.settings.subscriptions[idx].name.empty()) {
                         state.settings.subscriptions[idx].name = fetched.title;
                     }
                     state.settings.active_sub = idx;
@@ -223,15 +226,17 @@ static void fetchSubscriptionAsync(AppState& state, const std::string& url, cons
 static void disconnect(AppState& state) {
     state.runner.stop();
     bool tunMode = false;
+    std::string lang = "en";
     {
         std::lock_guard<std::mutex> lock(state.mtx);
         tunMode = state.settings.tun_mode;
+        lang = state.settings.language;
     }
     if (!tunMode) {
         ProxyManager::setSystemProxy(false);
     }
     state.connected.store(false);
-    setStatus(state, getLoc(state.settings.language).disconnected);
+    setStatus(state, getLoc(lang).disconnected);
 }
 
 static bool connect(AppState& state) {
@@ -239,10 +244,12 @@ static bool connect(AppState& state) {
     bool tunMode = false;
     int proxyPort = 10808;
     CoreEngine engine = CoreEngine::SingBox;
-    Loc loc = getLoc(state.settings.language);
+    std::string lang = "en";
 
     {
         std::lock_guard<std::mutex> lock(state.mtx);
+        lang = state.settings.language;
+        Loc loc = getLoc(lang);
         SavedSubscription* cur = state.settings.current();
         if (!cur || state.nodes.empty()) {
             state.status = loc.no_servers;
@@ -255,6 +262,8 @@ static bool connect(AppState& state) {
         engine = state.settings.core_engine;
         state.settings.save();
     }
+
+    Loc loc = getLoc(lang);
 
     if (tunMode && engine == CoreEngine::Xray) {
         setStatus(state, loc.xray_tun_note);
@@ -420,7 +429,9 @@ int main(int argc, char* argv[]) {
                             if (ImGui::Selectable(s.name.c_str(), sel)) {
                                 state.settings.active_sub = i;
                                 std::strncpy(state.urlBuf, s.url.c_str(), sizeof(state.urlBuf) - 1);
+                                state.urlBuf[sizeof(state.urlBuf) - 1] = '\0';
                                 std::strncpy(state.nameBuf, s.name.c_str(), sizeof(state.nameBuf) - 1);
+                                state.nameBuf[sizeof(state.nameBuf) - 1] = '\0';
                                 rebuildNodesFromCache(state);
                                 state.settings.save();
                             }
@@ -437,7 +448,9 @@ int main(int argc, char* argv[]) {
                             state.settings.active_sub = std::clamp(idx, 0, static_cast<int>(state.settings.subscriptions.size()) - 1);
                             const auto& s = state.settings.subscriptions[state.settings.active_sub];
                             std::strncpy(state.urlBuf, s.url.c_str(), sizeof(state.urlBuf) - 1);
+                            state.urlBuf[sizeof(state.urlBuf) - 1] = '\0';
                             std::strncpy(state.nameBuf, s.name.c_str(), sizeof(state.nameBuf) - 1);
+                            state.nameBuf[sizeof(state.nameBuf) - 1] = '\0';
                             rebuildNodesFromCache(state);
                         } else {
                             state.settings.active_sub = 0;
@@ -465,12 +478,16 @@ int main(int argc, char* argv[]) {
                         std::string url(state.urlBuf), name(state.nameBuf);
                         int idx = state.settings.active_sub;
                         if (idx >= 0 && idx < static_cast<int>(state.settings.subscriptions.size()) &&
-                            state.settings.subscriptions[idx].url != url) idx = -1;
+                            state.settings.subscriptions[idx].url != url) {
+                            idx = -1;
+                        }
                         fetchSubscriptionAsync(state, url, name, idx);
                     }
 
                     SavedSubscription* cur = state.settings.current();
-                    if (cur && !cur->announce.empty()) ImGui::TextWrapped("%s: %s", loc.announce, cur->announce.c_str());
+                    if (cur && !cur->announce.empty()) {
+                        ImGui::TextWrapped("%s: %s", loc.announce, cur->announce.c_str());
+                    }
                     if (cur && cur->total > 0) {
                         double used = (cur->upload + cur->download) / (1024.0 * 1024.0 * 1024.0);
                         double tot = cur->total / (1024.0 * 1024.0 * 1024.0);
@@ -495,17 +512,4 @@ int main(int argc, char* argv[]) {
                                     cur->selected_node = i;
                                     state.settings.save();
                                 }
-                            }
-                            if (sel) ImGui::SetItemDefaultFocus();
-                        }
-                        ImGui::EndCombo();
-                    }
-
-                    ImGui::Spacing();
-                    ImGui::Text("%s", loc.mode);
-                    int mode = state.settings.tun_mode ? 1 : 0;
-                    if (ImGui::RadioButton("System Proxy", &mode, 0)) { state.settings.tun_mode = false; state.settings.save(); }
-                    ImGui::SameLine();
-                    if (ImGui::RadioButton("TUN", &mode, 1)) { state.settings.tun_mode = true; state.settings.save(); }
-
-            
+                         
