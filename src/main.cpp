@@ -517,4 +517,116 @@ int main(int argc, char* argv[]) {
 
                     ImGui::Spacing();
                     ImGui::Text("%s", loc.mode);
-                    int mode = state.s
+                    int mode = state.settings.tun_mode ? 1 : 0;
+                    if (ImGui::RadioButton("System Proxy", &mode, 0)) {
+                        state.settings.tun_mode = false;
+                        state.settings.save();
+                    }
+                    ImGui::SameLine();
+                    if (ImGui::RadioButton("TUN", &mode, 1)) {
+                        state.settings.tun_mode = true;
+                        state.settings.save();
+                    }
+
+                    if (ImGui::Checkbox(loc.auto_upd, &state.settings.auto_update)) {
+                        state.settings.save();
+                    }
+
+                    ImGui::Spacing();
+                    toggleClicked = ImGui::Button(isConn ? loc.disconnect : loc.connect, ImVec2(-1, 46));
+                    ImGui::Spacing();
+                    ImGui::TextWrapped("%s: %s", loc.status, state.status.c_str());
+
+                    ImGui::EndTabItem();
+                }
+
+                if (ImGui::BeginTabItem(loc.settings_tab)) {
+                    state.activeTab = 1;
+
+                    ImGui::Text("%s", loc.core);
+                    int coreIdx = (state.settings.core_engine == CoreEngine::Xray) ? 1 : 0;
+                    if (ImGui::RadioButton("sing-box", &coreIdx, 0)) {
+                        state.settings.core_engine = CoreEngine::SingBox;
+                        state.settings.save();
+                    }
+                    ImGui::SameLine();
+                    if (ImGui::RadioButton("xray", &coreIdx, 1)) {
+                        state.settings.core_engine = CoreEngine::Xray;
+                        state.settings.tun_mode = false;
+                        state.settings.save();
+                    }
+
+                    ImGui::Spacing();
+                    ImGui::Text("%s", loc.language);
+                    int langIdx = (state.settings.language == "ru") ? 1 : 0;
+                    if (ImGui::RadioButton("English", &langIdx, 0)) {
+                        state.settings.language = "en";
+                        state.settings.save();
+                    }
+                    ImGui::SameLine();
+                    if (ImGui::RadioButton("Русский", &langIdx, 1)) {
+                        state.settings.language = "ru";
+                        state.settings.save();
+                    }
+
+                    ImGui::Spacing();
+                    ImGui::SetNextItemWidth(160);
+                    if (ImGui::InputInt(loc.proxy_port, &state.portBuf)) {
+                        state.settings.proxy_port = std::clamp(state.portBuf, 1024, 65535);
+                        state.settings.save();
+                    }
+
+                    if (ImGui::Checkbox(loc.show_details, &state.settings.show_node_details)) {
+                        state.settings.save();
+                    }
+                    if (ImGui::Checkbox(loc.auto_upd, &state.settings.auto_update)) {
+                        state.settings.save();
+                    }
+
+                    ImGui::Spacing();
+                    if (ImGui::Button(loc.check_updates) && !state.checkingUpdate.load()) {
+                        checkUpdateAsync(state);
+                    }
+                    ImGui::SameLine();
+                    if (state.updateInfo.has_update) {
+                        ImGui::TextColored(ImVec4(0.35f, 0.9f, 0.5f, 1.0f), "%s: v%s",
+                            loc.update_avail, state.updateInfo.latest_version.c_str());
+                    } else {
+                        ImGui::TextDisabled("%s (v%s)", loc.up_to_date, APP_VERSION);
+                    }
+
+                    ImGui::EndTabItem();
+                }
+
+                ImGui::EndTabBar();
+            }
+        }
+
+        ImGui::End();
+
+        if (toggleClicked) {
+            if (isConn) disconnect(state);
+            else connect(state);
+        }
+
+        ImGui::Render();
+        int display_w, display_h;
+        glfwGetFramebufferSize(window, &display_w, &display_h);
+        glViewport(0, 0, display_w, display_h);
+        glClearColor(0.10f, 0.11f, 0.13f, 1.0f);
+        glClear(GL_COLOR_BUFFER_BIT);
+        ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+        glfwSwapBuffers(window);
+    }
+
+    state.exiting.store(true);
+    if (autoUpdater.joinable()) autoUpdater.join();
+    if (state.connected.load()) disconnect(state);
+
+    ImGui_ImplOpenGL3_Shutdown();
+    ImGui_ImplGlfw_Shutdown();
+    ImGui::DestroyContext();
+    glfwDestroyWindow(window);
+    glfwTerminate();
+    return 0;
+}
