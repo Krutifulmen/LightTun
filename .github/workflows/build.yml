@@ -1,0 +1,184 @@
+name: Build LightTun
+
+on:
+  push:
+    branches: [ main ]
+    paths-ignore:
+      - 'cores/**'
+  pull_request:
+    branches: [ main ]
+  schedule:
+    # Проверка обновлений sing-box и Xray-core каждый день в 04:00 UTC
+    - cron: '0 4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync-cores:
+    runs-on: ubuntu-latest
+    outputs:
+      updated: ${{ steps.check.outputs.updated }}
+      singbox_tag: ${{ steps.check.outputs.singbox_tag }}
+      xray_tag: ${{ steps.check.outputs.xray_tag }}
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Install tools
+        run: sudo apt-get update && sudo apt-get install -y jq curl unzip p7zip-full
+
+      - name: Download & check sing-box and Xray releases
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p cores/versions _tmp/sb _tmp/xray
+
+          VERS_FILE="cores/versions/versions.json"
+          if [ ! -f "$VERS_FILE" ]; then
+            echo '{"sing_box":"","xray":""}' > "$VERS_FILE"
+          fi
+          OLD_SB=$(jq -r '.sing_box // ""' "$VERS_FILE")
+          OLD_XRAY=$(jq -r '.xray // ""' "$VERS_FILE")
+
+          AUTH_HEADER=()
+          if [ -n "${GH_TOKEN:-}" ]; then
+            AUTH_HEADER=(-H "Authorization: Bearer ${GH_TOKEN}")
+          fi
+
+          SB_JSON=$(curl -fsSL "${AUTH_HEADER[@]}" https://api.github.com/repos/SagerNet/sing-box/releases/latest)
+          NEW_SB=$(echo "$SB_JSON" | jq -r '.tag_name')
+
+          XRAY_JSON=$(curl -fsSL "${AUTH_HEADER[@]}" https://api.github.com/repos/XTLS/Xray-core/releases/latest)
+          NEW_XRAY=$(echo "$XRAY_JSON" | jq -r '.tag_name')
+
+          CHANGED=0
+
+          if [ "$NEW_SB" != "$OLD_SB" ] || [ ! -f "cores/linux-amd64/sing-box" ] || [ ! -f "cores/windows-amd64/sing-box.exe" ]; then
+            echo "Updating sing-box: $OLD_SB ->$NEW_SB"
+            SB_VER="${NEW_SB#v}"
+
+            SB_LNX_URL=$(echo "$SB_JSON" \vert{} jq -r ".assets[] \vert{} select(.name == \"sing-box-${SB_VER}-linux-amd64.tar.gz\") | .browser_download_url")
+            SB_WIN_URL=$(echo "$SB_JSON" \vert{} jq -r ".assets[] \vert{} select(.name == \"sing-box-${SB_VER}-windows-amd64.zip\") | .browser_download_url")
+
+            curl -fsSL "$SB_LNX_URL" -o _tmp/sb/linux.tar.gz
+            tar -xzf _tmp/sb/linux.tar.gz -C _tmp/sb/
+            mkdir -p cores/linux-amd64
+            cp "$(find _tmp/sb -name 'sing-box' -type f | head -n 1)" cores/linux-amd64/sing-box
+            chmod +x cores/linux-amd64/sing-box
+
+            curl -fsSL "$SB_WIN_URL" -o _tmp/sb/win.zip
+            unzip -qo _tmp/sb/win.zip -d _tmp/sb/win/
+            mkdir -p cores/windows-amd64
+            cp "$(find _tmp/sb/win -name 'sing-box.exe' -type f | head -n 1)" cores/windows-amd64/sing-box.exe
+
+            CHANGED=1
+          fi
+
+          if [ "$NEW_XRAY" != "$OLD_XRAY" ] || [ ! -f "cores/linux-amd64/xray" ] || [ ! -f "cores/windows-amd64/xray.exe" ]; then
+            echo "Updating Xray-core: $OLD_XRAY ->$NEW_XRAY"
+
+            XRAY_LNX_URL=$(echo "$XRAY_JSON" | jq -r '.assets[] | select(.name == "Xray-linux-64.zip") | .browser_download_url')
+            XRAY_WIN_URL=$(echo "$XRAY_JSON" | jq -r '.assets[] | select(.name == "Xray-windows-64.zip") | .browser_download_url')
+
+            curl -fsSL "$XRAY_LNX_URL" -o _tmp/xray/linux.zip
+            unzip -qo _tmp/xray/linux.zip -d _tmp/xray/linux/
+            mkdir -p cores/linux-amd64
+            cp _tmp/xray/linux/xray cores/linux-amd64/xray
+            chmod +x cores/linux-amd64/xray
+
+            curl -fsSL "$XRAY_WIN_URL" -o _tmp/xray/win.zip
+            unzip -qo _tmp/xray/win.zip -d _tmp/xray/win/
+            mkdir -p cores/windows-amd64
+            cp _tmp/xray/win/xray.exe cores/windows-amd64/xray.exe
+
+            CHANGED=1
+          fi
+
+          if [ ! -f "cores/windows-amd64/wintun.dll" ]; then
+            curl -fsSL https://www.wintun.net/builds/wintun-0.14.1.zip -o _tmp/wintun.zip
+            unzip -qo _tmp/wintun.zip -d _tmp/wintun/
+            cp _tmp/wintun/wintun/bin/amd64/wintun.dll cores/windows-amd64/wintun.dll
+            CHANGED=1
+          fi
+
+          jq -n --arg sb "$NEW_SB" --arg xr "$NEW_XRAY" '{sing_box:$sb, xray:$xr}' > "$VERS_FILE"
+
+          echo "singbox_tag=$NEW_SB" >> "$GITHUB_OUTPUT"
+          echo "xray_tag=$NEW_XRAY" >> "$GITHUB_OUTPUT"
+
+          if [ "$CHANGED" -eq 1 ]; then
+            echo "updated=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "updated=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Commit & push updated cores
+        if: steps.check.outputs.updated == 'true' && github.event_name != 'pull_request'
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add cores/
+          if ! git diff --staged --quiet; then
+            git commit -m "chore(cores): update sing-box (${{ steps.check.outputs.singbox_tag }}) and xray (${{ steps.check.outputs.xray_tag }})"
+            git push
+          fi
+
+  build-linux:
+    needs: sync-cores
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: |
+          sudo apt-get update && sudo apt-get install -y \
+            cmake ninja-build libcurl4-openssl-dev libcap2-bin \
+            libgl1-mesa-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev
+      - name: Configure & Build
+        run: |
+          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --config Release
+      - name: Package Linux bundle
+        run: |
+          mkdir -p dist-linux
+          cp build/LightTun dist-linux/
+          [ -f cores/linux-amd64/sing-box ] && cp cores/linux-amd64/sing-box dist-linux/
+          [ -f cores/linux-amd64/xray ] && cp cores/linux-amd64/xray dist-linux/
+      - name: Upload Linux artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: LightTun-Linux-x64
+          path: dist-linux/
+
+  build-windows:
+    needs: sync-cores
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup vcpkg
+        run: |
+          git clone https://github.com/microsoft/vcpkg.git
+          .\vcpkg\bootstrap-vcpkg.bat
+          .\vcpkg\vcpkg.exe install curl:x64-windows-static
+      - name: Configure & Build
+        run: |
+          cmake -B build -DCMAKE_TOOLCHAIN_FILE=vcpkg/scripts/buildsystems/vcpkg.cmake -DVCPKG_TARGET_TRIPLET=x64-windows-static -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --config Release
+      - name: Package Windows bundle
+        run: |
+          New-Item -ItemType Directory -Force -Path dist-windows | Out-Null
+          Copy-Item build\Release\LightTun.exe dist-windows\
+          if (Test-Path cores\windows-amd64\sing-box.exe) { Copy-Item cores\windows-amd64\sing-box.exe dist-windows\ }
+          if (Test-Path cores\windows-amd64\xray.exe) { Copy-Item cores\windows-amd64\xray.exe dist-windows\ }
+          if (Test-Path cores\windows-amd64\wintun.dll) { Copy-Item cores\windows-amd64\wintun.dll dist-windows\ }
+      - name: Upload Windows artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: LightTun-Windows-x64
+          path: dist-windows/

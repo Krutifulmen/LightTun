@@ -1,0 +1,23 @@
+# Build & artifacts
+build/
+dist-linux/
+dist-windows/
+_tmp/
+out/
+
+# Runtime generated configs & local state
+lighttun_config.json
+lighttun_settings.json
+
+# IDE / Editors
+.vscode/
+.idea/
+*.user
+*.suo
+*.vcxproj*
+
+# CMake / vcpkg
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+vcpkg_installed/
