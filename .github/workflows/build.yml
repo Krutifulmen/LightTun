@@ -178,15 +178,19 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Setup vcpkg
+        shell: pwsh
         run: |
           git clone https://github.com/microsoft/vcpkg.git
           .\vcpkg\bootstrap-vcpkg.bat
           .\vcpkg\vcpkg.exe install curl:x64-windows-static
       - name: Configure & Build
+        shell: pwsh
         run: |
-          cmake -B build -DCMAKE_TOOLCHAIN_FILE=vcpkg/scripts/buildsystems/vcpkg.cmake -DVCPKG_TARGET_TRIPLET=x64-windows-static -DCMAKE_BUILD_TYPE=Release
+          $toolchain = Join-Path (Get-Location) "vcpkg/scripts/buildsystems/vcpkg.cmake"
+          cmake -B build -A x64 "-DCMAKE_TOOLCHAIN_FILE=$toolchain" -DVCPKG_TARGET_TRIPLET=x64-windows-static -DCMAKE_BUILD_TYPE=Release
           cmake --build build --config Release
       - name: Package Windows bundle
+        shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path dist-windows | Out-Null
           Copy-Item build\Release\LightTun.exe dist-windows\
