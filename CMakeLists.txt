@@ -1,4 +1,9 @@
 cmake_minimum_required(VERSION 3.20)
+
+if(POLICY CMP0091)
+    cmake_policy(SET CMP0091 NEW)
+endif()
+
 project(LightTun LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
@@ -20,6 +25,7 @@ FetchContent_Declare(
 set(GLFW_BUILD_DOCS OFF CACHE BOOL "" FORCE)
 set(GLFW_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(GLFW_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+set(USE_MSVC_RUNTIME_LIBRARY_DLL OFF CACHE BOOL "" FORCE)
 if(UNIX AND NOT APPLE)
     set(GLFW_BUILD_WAYLAND OFF CACHE BOOL "" FORCE)
 endif()
@@ -69,8 +75,11 @@ target_link_libraries(LightTun PRIVATE
 )
 
 if(WIN32)
+    target_compile_definitions(LightTun PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
     target_link_libraries(LightTun PRIVATE wininet ws2_32 shell32)
     if(MSVC)
-        set_target_properties(LightTun PROPERTIES WIN32_EXECUTABLE TRUE)
+        set_property(TARGET LightTun PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+        set_property(TARGET glfw PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+        set_target_properties(LightTun PROPERTIES LINK_FLAGS "/ENTRY:mainCRTStartup /SUBSYSTEM:WINDOWS")
     endif()
 endif()
